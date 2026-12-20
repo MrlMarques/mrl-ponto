@@ -1,4 +1,4 @@
-'use strict';
+''use strict';
 /* MRL Controle de Ponto — PWA + Google Sheets via Apps Script
    Privacidade: a área do funcionário só libera após o código pessoal válido
    e mostra apenas os dados dele. No modo real, a validação e o filtro são
