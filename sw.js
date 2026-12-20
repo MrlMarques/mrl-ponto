@@ -1,4 +1,4 @@
-var CACHE = 'mrl-ponto-v4';
+var CACHE = 'mrl-ponto-v5';
 var ARQUIVOS = ['./', 'index.html', 'js/app.js', 'manifest.json', 'icon.svg'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ARQUIVOS); }).then(function () { return self.skipWaiting(); }));

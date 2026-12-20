@@ -1,7 +1,7 @@
 # MRL Controle de Ponto
 
 Sistema de controle de ponto simples pelo celular, no padrão MRL Marques:
-**PWA estático + Google Sheets via Apps Script**, sem mensalidade de plataforma.
+**PWA estático + Google Sheets via Apps Script**.
 
 > Controle interno de jornada. Não é relógio de ponto fiscal homologado (Portaria 671).
 
