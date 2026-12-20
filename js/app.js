@@ -129,15 +129,57 @@ function resumoMes(f, registros, feriados, mes) {
 var sessaoFuncionario = null; // {codigo, funcionario, registros, solicitacoes, feriados}
 var sessaoGestor = null;      // {chave, funcionarios, registros, solicitacoes, feriados, config}
 
-/* ================= abas ================= */
+/* ================= navegação: página inicial, abas e menu lateral ================= */
 function mostrarAba(qual) {
+  $('abaInicio').classList.toggle('ativa', qual === 'inicio');
   $('abaFuncionario').classList.toggle('ativa', qual === 'funcionario');
   $('abaGestor').classList.toggle('ativa', qual === 'gestor');
+  $('visaoInicio').classList.toggle('oculto', qual !== 'inicio');
   $('visaoFuncionario').classList.toggle('oculto', qual !== 'funcionario');
   $('visaoGestor').classList.toggle('oculto', qual !== 'gestor');
 }
-$('abaFuncionario').addEventListener('click', function () { mostrarAba('funcionario'); });
-$('abaGestor').addEventListener('click', function () { mostrarAba('gestor'); });
+function irPara(destino) {
+  fecharMenu();
+  if (destino === 'como-funciona' || destino === 'precos') {
+    mostrarAba('inicio');
+    var alvo = $(destino === 'precos' ? 'precos' : 'comoFunciona');
+    if (alvo) alvo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+  mostrarAba(destino);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (destino === 'funcionario' && !sessaoFuncionario) setTimeout(function () { $('codigoAcesso').focus(); }, 350);
+  if (destino === 'gestor' && !sessaoGestor) setTimeout(function () { $('senhaGestor').focus(); }, 350);
+}
+$('abaInicio').addEventListener('click', function () { irPara('inicio'); });
+$('abaFuncionario').addEventListener('click', function () { irPara('funcionario'); });
+$('abaGestor').addEventListener('click', function () { irPara('gestor'); });
+Array.prototype.forEach.call(document.querySelectorAll('[data-ir]'), function (el) {
+  el.addEventListener('click', function () { irPara(el.getAttribute('data-ir')); });
+});
+
+/* menu lateral (drawer) */
+function abrirMenu() {
+  $('menuLateral').classList.add('aberto');
+  $('overlayMenu').classList.add('aberto');
+  $('menuLateral').setAttribute('aria-hidden', 'false');
+  $('btnMenu').setAttribute('aria-expanded', 'true');
+  document.body.classList.add('menu-aberto');
+  $('btnFecharMenu').focus();
+}
+function fecharMenu() {
+  $('menuLateral').classList.remove('aberto');
+  $('overlayMenu').classList.remove('aberto');
+  $('menuLateral').setAttribute('aria-hidden', 'true');
+  $('btnMenu').setAttribute('aria-expanded', 'false');
+  document.body.classList.remove('menu-aberto');
+}
+$('btnMenu').addEventListener('click', abrirMenu);
+$('btnFecharMenu').addEventListener('click', fecharMenu);
+$('overlayMenu').addEventListener('click', fecharMenu);
+document.addEventListener('keydown', function (e) {
+  if (e.key === 'Escape' && $('menuLateral').classList.contains('aberto')) fecharMenu();
+});
 
 /* ================= funcionário: portão de código ================= */
 function entrarFuncionario() {
@@ -162,7 +204,7 @@ function entrarFuncionario() {
     $('btnEntrarFuncionario').disabled = false;
     if (!r.ok) { $('erroFuncionario').textContent = 'Código inválido. Confira e tente novamente.'; return; }
     sessaoFuncionario = { codigo: codigo, funcionario: r.funcionario, registros: r.registros, solicitacoes: r.solicitacoes, feriados: r.feriados };
-    if (r.empresa) $('empresaNome').textContent = r.empresa;
+    if (r.empresa) { $('empresaNome').textContent = r.empresa; $('heroEmpresa').textContent = r.empresa; }
     abrirPainelFuncionario();
   }).catch(function () {
     $('btnEntrarFuncionario').disabled = false;
@@ -183,6 +225,7 @@ $('btnSairFuncionario').addEventListener('click', function () {
   $('codigoAcesso').value = '';
   $('painelFuncionario').classList.add('oculto');
   $('portaoFuncionario').classList.remove('oculto');
+  irPara('inicio');
 });
 
 function renderFuncionario() {
@@ -271,7 +314,7 @@ function entrarGestor() {
     $('btnEntrarGestor').disabled = false;
     if (!r.ok) { $('erroGestor').textContent = 'Senha incorreta.'; return; }
     sessaoGestor = { chave: chave, funcionarios: r.funcionarios, registros: r.registros, solicitacoes: r.solicitacoes, feriados: r.feriados, config: r.config || {} };
-    if (r.config && r.config.empresa) $('empresaNome').textContent = r.config.empresa;
+    if (r.config && r.config.empresa) { $('empresaNome').textContent = r.config.empresa; $('heroEmpresa').textContent = r.config.empresa; }
     abrirPainelGestor();
   }).catch(function () {
     $('btnEntrarGestor').disabled = false;
@@ -284,6 +327,7 @@ $('btnSairGestor').addEventListener('click', function () {
   sessaoGestor = null; $('senhaGestor').value = '';
   $('painelGestor').classList.add('oculto');
   $('portaoGestor').classList.remove('oculto');
+  irPara('inicio');
 });
 
 function abrirPainelGestor() {
