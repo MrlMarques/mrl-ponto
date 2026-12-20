@@ -5,7 +5,7 @@
    feitos no Apps Script (servidor); a lista da equipe nunca é baixada aqui. */
 
 // URL do Apps Script publicado (/exec). Vazia = modo demonstração isolado.
-var URL_PLANILHA = '';
+var URL_PLANILHA = https://script.google.com/macros/s/AKfycbylo7yy1OSPvVL3aFZWTKGLQChGeOv5usYFULNk5fXD3vfIDTUysvkNuCkSPi0TMQrI/exec';
 
 var DEMO = !URL_PLANILHA;
 var TIPOS = [
