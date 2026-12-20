@@ -1,11 +1,11 @@
-''use strict';
+'use strict';
 /* MRL Controle de Ponto — PWA + Google Sheets via Apps Script
    Privacidade: a área do funcionário só libera após o código pessoal válido
    e mostra apenas os dados dele. No modo real, a validação e o filtro são
    feitos no Apps Script (servidor); a lista da equipe nunca é baixada aqui. */
 
 // URL do Apps Script publicado (/exec). Vazia = modo demonstração isolado.
-var URL_PLANILHA = https://script.google.com/macros/s/AKfycbylo7yy1OSPvVL3aFZWTKGLQChGeOv5usYFULNk5fXD3vfIDTUysvkNuCkSPi0TMQrI/exec';
+var URL_PLANILHA = 'ttps://script.google.com/macros/s/AKfycbylo7yy1OSPvVL3aFZWTKGLQChGeOv5usYFULNk5fXD3vfIDTUysvkNuCkSPi0TMQrI/exec';
 
 var DEMO = !URL_PLANILHA;
 var TIPOS = [
