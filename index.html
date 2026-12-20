@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0a0c">
+<meta name="description" content="Controle de ponto simples pelo celular: registro de entrada, almoço e saída com código pessoal, painel do gestor e relatório mensal. MRL Marques.">
+<title>Controle de Ponto | MRL Marques</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+:root{--bg:#0a0a0c;--card:#16161c;--card2:#1c1c24;--borda:#2c2c34;--dourado:#f5c518;--texto:#f4f4f5;--muted:#a1a1aa;--verde:#22c55e;--vermelho:#ef4444;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{overflow-x:clip}
+body{background:var(--bg);color:var(--texto);font-family:var(--mono);min-height:100dvh}
+button,input,select,textarea{font-family:var(--mono);font-size:max(16px,1rem)}
+button{cursor:pointer}
+.oculto{display:none!important}
+header.topo{position:sticky;top:0;z-index:40;background:rgba(10,10,12,.95);border-bottom:1px solid var(--borda)}
+.topo-in{max-width:1100px;margin:0 auto;padding:calc(12px + env(safe-area-inset-top)) 16px 12px;display:flex;align-items:center;gap:12px}
+.logo{width:44px;height:44px;flex:none}
+.topo h1{font-size:1.125rem;letter-spacing:.5px}
+.topo .sub{font-size:.625rem;color:var(--dourado);letter-spacing:2px;text-transform:uppercase}
+.selo-demo{background:var(--dourado);color:#000;font-size:.625rem;font-weight:700;padding:3px 8px;border-radius:999px;letter-spacing:1px;margin-left:auto;white-space:nowrap}
+main{max-width:1100px;margin:0 auto;padding:18px 16px calc(48px + env(safe-area-inset-bottom))}
+.abas{display:flex;gap:8px;margin-bottom:18px}
+.aba{flex:1;background:var(--card);color:var(--muted);border:1px solid var(--borda);border-radius:12px;padding:14px;font-weight:700;min-height:52px}
+.aba.ativa{background:var(--dourado);color:#000;border-color:var(--dourado)}
+.cartao{background:var(--card);border:1px solid var(--borda);border-radius:16px;padding:20px;margin-bottom:16px}
+.cartao h2{font-size:1.05rem;margin-bottom:6px}
+.cartao h3{font-size:.95rem;margin:14px 0 8px;color:var(--dourado)}
+.muted{color:var(--muted);font-size:.85rem;line-height:1.5}
+.btn{background:var(--dourado);color:#000;border:1px solid var(--dourado);border-radius:12px;padding:14px 18px;font-weight:700;min-height:52px;width:100%}
+.btn.ghost{background:transparent;color:var(--texto);border-color:var(--borda)}
+.btn.pequeno{width:auto;padding:10px 14px;min-height:44px;font-size:.85rem}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.campo{margin:14px 0}
+.campo label{display:block;font-size:.75rem;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.campo input,.campo select,.campo textarea{width:100%;background:var(--card2);border:1px solid var(--borda);border-radius:12px;color:var(--texto);padding:14px;min-height:52px}
+.campo input:focus,.campo select:focus,.campo textarea:focus{outline:2px solid var(--dourado);border-color:transparent}
+.codigo-input{text-align:center;font-size:1.6rem!important;letter-spacing:8px;font-weight:700}
+.erro{color:var(--vermelho);font-size:.85rem;margin-top:10px;min-height:1.2em}
+.ok-msg{color:var(--verde);font-size:.85rem;margin-top:10px}
+.portao{max-width:440px;margin:24px auto;text-align:center}
+.portao .cadeado{font-size:2.4rem;margin-bottom:10px}
+.relogio{font-size:2.6rem;font-weight:700;text-align:center;letter-spacing:2px}
+.data-hoje{text-align:center;color:var(--muted);margin-bottom:16px;text-transform:capitalize}
+.pontos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.ponto{background:var(--card2);border:1px solid var(--borda);border-radius:14px;padding:16px 10px;text-align:center;color:var(--texto);min-height:96px}
+.ponto .rotulo{font-size:.7rem;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.ponto .hora{font-size:1.5rem;font-weight:700;margin-top:6px}
+.ponto.feito{border-color:var(--verde)}
+.ponto.feito .hora{color:var(--verde)}
+.ponto.proximo{border-color:var(--dourado);background:rgba(245,197,24,.08)}
+.ponto.proximo .hora{color:var(--dourado)}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--borda);border-radius:14px;padding:16px;text-align:center}
+.kpi .num{font-size:1.7rem;font-weight:700;color:var(--dourado)}
+.kpi .rot{font-size:.68rem;letter-spacing:1px;text-transform:uppercase;color:var(--muted);margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:.82rem}
+th,td{padding:9px 6px;border-bottom:1px solid var(--borda);text-align:left;vertical-align:top}
+th{color:var(--dourado);font-size:.68rem;letter-spacing:1px;text-transform:uppercase}
+.tabela-wrap{overflow-x:auto}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.68rem;font-weight:700}
+.tag.verde{background:rgba(34,197,94,.15);color:var(--verde)}
+.tag.vermelho{background:rgba(239,68,68,.15);color:var(--vermelho)}
+.tag.dourado{background:rgba(245,197,24,.15);color:var(--dourado)}
+.tag.cinza{background:rgba(161,161,170,.15);color:var(--muted)}
+.barra-linha{display:grid;grid-template-columns:110px 1fr 52px;gap:8px;align-items:center;margin:8px 0;font-size:.78rem}
+.barra-fundo{background:var(--card2);border-radius:6px;height:16px;overflow:hidden}
+.barra{background:var(--dourado);height:100%;border-radius:6px;min-width:2px}
+.linha-acoes{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.linha-acoes .btn{flex:1}
+.item-lista{display:flex;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid var(--borda);align-items:center}
+.item-lista:last-child{border-bottom:none}
+.grid2{display:grid;grid-template-columns:1fr;gap:0 14px}
+footer{max-width:1100px;margin:0 auto;padding:0 16px calc(28px + env(safe-area-inset-bottom));color:var(--muted);font-size:.75rem;line-height:1.6;text-align:center}
+footer a{color:var(--dourado)}
+@media(min-width:760px){.kpis{grid-template-columns:repeat(4,1fr)}.grid2{grid-template-columns:1fr 1fr}.pontos{grid-template-columns:repeat(4,1fr)}}
+@media print{header.topo,.abas,footer,.nao-imprimir{display:none!important}body{background:#fff;color:#000}.cartao{border-color:#ccc;background:#fff}th{color:#000}}
+</style>
+</head>
+<body>
+<header class="topo">
+  <div class="topo-in">
+    <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,4 90,27 90,73 50,96 10,73 10,27" fill="none" stroke="#f5c518" stroke-width="5"/><circle cx="50" cy="38" r="13" fill="none" stroke="#f5c518" stroke-width="5"/><path d="M50 38 L50 29 M50 38 L57 42" stroke="#f5c518" stroke-width="5" stroke-linecap="round"/><text x="50" y="82" text-anchor="middle" fill="#f5c518" font-family="monospace" font-size="15" font-weight="bold">MRL</text></svg>
+    <div>
+      <h1>Controle de Ponto</h1>
+      <div class="sub" id="empresaNome">MRL Marques</div>
+    </div>
+    <span class="selo-demo oculto" id="seloDemo">DEMONSTRAÇÃO</span>
+  </div>
+</header>
+
+<main>
+  <nav class="abas nao-imprimir">
+    <button class="aba ativa" id="abaFuncionario">Funcionário</button>
+    <button class="aba" id="abaGestor">Gestor</button>
+  </nav>
+
+  <!-- ============ ÁREA DO FUNCIONÁRIO ============ -->
+  <section id="visaoFuncionario">
+    <!-- Portão de código: nada da equipe é visível antes do código válido -->
+    <div class="cartao portao" id="portaoFuncionario">
+      <div class="cadeado">🔒</div>
+      <h2>Área do funcionário</h2>
+      <p class="muted">Digite seu código pessoal de acesso para registrar o ponto e ver seus dados. Cada funcionário vê somente as próprias informações.</p>
+      <div class="campo">
+        <label for="codigoAcesso">Código pessoal</label>
+        <input id="codigoAcesso" class="codigo-input" inputmode="numeric" autocomplete="one-time-code" maxlength="12" placeholder="••••">
+      </div>
+      <button class="btn" id="btnEntrarFuncionario">Entrar</button>
+      <p class="erro" id="erroFuncionario"></p>
+      <p class="muted oculto" id="dicaDemo"></p>
+    </div>
+
+    <div id="painelFuncionario" class="oculto">
+      <div class="cartao">
+        <h2 id="saudacaoFuncionario"></h2>
+        <p class="muted" id="cargoFuncionario"></p>
+        <div class="relogio" id="relogio">--:--</div>
+        <div class="data-hoje" id="dataHoje"></div>
+        <div class="pontos" id="pontosHoje"></div>
+        <p class="ok-msg" id="msgPonto"></p>
+        <p class="erro" id="erroPonto"></p>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><div class="num" id="kpiHorasMes">0h</div><div class="rot">Horas no mês</div></div>
+        <div class="kpi"><div class="num" id="kpiBanco">0h</div><div class="rot">Banco de horas</div></div>
+        <div class="kpi"><div class="num" id="kpiExtras">0h</div><div class="rot">Horas extras</div></div>
+        <div class="kpi"><div class="num" id="kpiFaltas">0</div><div class="rot">Faltas no mês</div></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Meu histórico do mês</h2>
+        <div class="tabela-wrap"><table>
+          <thead><tr><th>Data</th><th>Entrada</th><th>Almoço</th><th>Volta</th><th>Saída</th><th>Total</th><th>Situação</th></tr></thead>
+          <tbody id="historicoFuncionario"></tbody>
+        </table></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Justificativa ou solicitação de ajuste</h2>
+        <p class="muted">Faltou, atrasou ou esqueceu de registrar? Envie para o gestor aprovar.</p>
+        <div class="grid2">
+          <div class="campo"><label for="solTipo">Tipo</label>
+            <select id="solTipo"><option value="justificativa">Justificativa de falta/atraso</option><option value="ajuste">Solicitação de ajuste</option></select></div>
+          <div class="campo"><label for="solData">Data</label><input type="date" id="solData"></div>
+        </div>
+        <div class="campo"><label for="solDescricao">Descrição</label><textarea id="solDescricao" rows="3" placeholder="Ex.: esqueci de registrar a volta do almoço às 13:02"></textarea></div>
+        <button class="btn" id="btnEnviarSolicitacao">Enviar solicitação</button>
+        <p class="ok-msg" id="msgSolicitacao"></p>
+        <h3>Minhas solicitações</h3>
+        <div id="minhasSolicitacoes"></div>
+      </div>
+
+      <button class="btn ghost nao-imprimir" id="btnSairFuncionario">Sair</button>
+    </div>
+  </section>
+
+  <!-- ============ ÁREA DO GESTOR ============ -->
+  <section id="visaoGestor" class="oculto">
+    <div class="cartao portao" id="portaoGestor">
+      <div class="cadeado">🔐</div>
+      <h2>Painel do gestor</h2>
+      <p class="muted">Acesso restrito. Digite a senha do gestor para ver a equipe, aprovações e relatórios.</p>
+      <div class="campo">
+        <label for="senhaGestor">Senha do gestor</label>
+        <input id="senhaGestor" type="password" autocomplete="current-password" placeholder="••••••••">
+      </div>
+      <button class="btn" id="btnEntrarGestor">Entrar</button>
+      <p class="erro" id="erroGestor"></p>
+      <p class="muted oculto" id="dicaDemoGestor"></p>
+    </div>
+
+    <div id="painelGestor" class="oculto">
+      <div class="kpis">
+        <div class="kpi"><div class="num" id="kpiPresentes">0</div><div class="rot">Presentes hoje</div></div>
+        <div class="kpi"><div class="num" id="kpiAlmoco">0</div><div class="rot">Em almoço</div></div>
+        <div class="kpi"><div class="num" id="kpiAtrasos">0</div><div class="rot">Atrasos hoje</div></div>
+        <div class="kpi"><div class="num" id="kpiPendentes">0</div><div class="rot">Aprovações pendentes</div></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Visão do dia</h2>
+        <div class="tabela-wrap"><table>
+          <thead><tr><th>Funcionário</th><th>Entrada</th><th>Almoço</th><th>Volta</th><th>Saída</th><th>Situação</th></tr></thead>
+          <tbody id="visaoDia"></tbody>
+        </table></div>
+        <div class="linha-acoes nao-imprimir">
+          <button class="btn ghost pequeno" id="btnResumoWhats">Resumo no WhatsApp</button>
+          <button class="btn ghost pequeno" id="btnCopiarResumo">Copiar resumo</button>
+        </div>
+        <p class="ok-msg" id="msgResumo"></p>
+      </div>
+
+      <div class="cartao">
+        <h2>Gráficos do mês</h2>
+        <h3>Horas trabalhadas por funcionário</h3>
+        <div id="graficoHoras"></div>
+        <h3>Atrasos por funcionário</h3>
+        <div id="graficoAtrasos"></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Aprovações pendentes</h2>
+        <div id="listaAprovacoes"></div>
+      </div>
+
+      <div class="cartao">
+        <h2>Funcionários</h2>
+        <div id="listaFuncionarios"></div>
+        <h3 id="tituloFormFuncionario">Novo funcionário</h3>
+        <input type="hidden" id="fId">
+        <div class="grid2">
+          <div class="campo"><label for="fNome">Nome</label><input id="fNome"></div>
+          <div class="campo"><label for="fCargo">Cargo</label><input id="fCargo"></div>
+          <div class="campo"><label for="fCodigo">Código pessoal</label><input id="fCodigo" inputmode="numeric"></div>
+          <div class="campo"><label for="fAtivo">Ativo</label><select id="fAtivo"><option value="sim">Sim</option><option value="nao">Não</option></select></div>
+          <div class="campo"><label for="fEntrada">Entrada</label><input type="time" id="fEntrada" value="08:00"></div>
+          <div class="campo"><label for="fSaida">Saída</label><input type="time" id="fSaida" value="17:00"></div>
+          <div class="campo"><label for="fAlmoco">Almoço (min)</label><input type="number" id="fAlmoco" value="60" min="0"></div>
+          <div class="campo"><label for="fTolerancia">Tolerância atraso (min)</label><input type="number" id="fTolerancia" value="10" min="0"></div>
+        </div>
+        <div class="linha-acoes">
+          <button class="btn pequeno" id="btnSalvarFuncionario">Salvar funcionário</button>
+          <button class="btn ghost pequeno" id="btnLimparFuncionario">Limpar</button>
+        </div>
+        <p class="ok-msg" id="msgFuncionario"></p>
+        <p class="erro" id="erroFuncionarioGestor"></p>
+      </div>
+
+      <div class="cartao">
+        <h2>Ajuste manual de ponto</h2>
+        <p class="muted">Registros criados aqui ficam marcados como ajuste do gestor.</p>
+        <div class="grid2">
+          <div class="campo"><label for="ajFuncionario">Funcionário</label><select id="ajFuncionario"></select></div>
+          <div class="campo"><label for="ajTipo">Tipo</label><select id="ajTipo">
+            <option value="entrada">Entrada</option><option value="almoco_inicio">Saída p/ almoço</option>
+            <option value="almoco_volta">Volta do almoço</option><option value="saida">Saída</option></select></div>
+          <div class="campo"><label for="ajData">Data</label><input type="date" id="ajData"></div>
+          <div class="campo"><label for="ajHora">Hora</label><input type="time" id="ajHora"></div>
+        </div>
+        <div class="campo"><label for="ajObs">Motivo</label><input id="ajObs" placeholder="Ex.: esqueceu de registrar"></div>
+        <button class="btn" id="btnAjusteManual">Registrar ajuste</button>
+        <p class="ok-msg" id="msgAjuste"></p>
+      </div>
+
+      <div class="cartao">
+        <h2>Feriados e folgas</h2>
+        <div id="listaFeriados"></div>
+        <div class="grid2">
+          <div class="campo"><label for="ferData">Data</label><input type="date" id="ferData"></div>
+          <div class="campo"><label for="ferTipo">Tipo</label><select id="ferTipo"><option value="feriado">Feriado</option><option value="folga">Folga</option></select></div>
+        </div>
+        <div class="campo"><label for="ferDescricao">Descrição</label><input id="ferDescricao" placeholder="Ex.: Natal"></div>
+        <button class="btn" id="btnSalvarFeriado">Adicionar</button>
+        <p class="ok-msg" id="msgFeriado"></p>
+      </div>
+
+      <div class="cartao" id="cartaoRelatorio">
+        <h2>Relatório mensal</h2>
+        <div class="campo nao-imprimir"><label for="mesRelatorio">Mês</label><input type="month" id="mesRelatorio"></div>
+        <div class="tabela-wrap"><table>
+          <thead><tr><th>Funcionário</th><th>Dias</th><th>Horas</th><th>Extras</th><th>Banco</th><th>Atrasos</th><th>Faltas</th></tr></thead>
+          <tbody id="relatorioMensal"></tbody>
+        </table></div>
+        <div class="linha-acoes nao-imprimir">
+          <button class="btn ghost pequeno" id="btnImprimir">Imprimir</button>
+          <button class="btn ghost pequeno" id="btnCsv">Exportar CSV</button>
+        </div>
+      </div>
+
+      <button class="btn ghost nao-imprimir" id="btnSairGestor">Sair do painel</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Controle interno de jornada — não é relógio de ponto fiscal homologado (Portaria 671).<br>
+  <strong>MRL Marques</strong> · Sistemas sob medida para a sua empresa ·
+  <a href="https://wa.me/5512991421077" target="_blank" rel="noopener">(12) 99142-1077</a>
+</footer>
+
+<script src="js/app.js"></script>
+</body>
+</html>
