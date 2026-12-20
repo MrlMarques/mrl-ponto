@@ -131,7 +131,25 @@ body.menu-aberto{overflow:hidden}
 .preco li::before{content:"✓ ";color:var(--verde);font-weight:700}
 .btn-voltar{background:none;border:none;color:var(--dourado);font-weight:700;padding:8px 4px;margin-bottom:8px}
 @media(min-width:760px){.kpis{grid-template-columns:repeat(4,1fr)}.grid2{grid-template-columns:1fr 1fr}.pontos{grid-template-columns:repeat(4,1fr)}.beneficios{grid-template-columns:repeat(4,1fr)}.precos{grid-template-columns:1fr 1fr}.hero{padding:48px 36px 40px}.hero h2{font-size:2.5rem}.hero-acoes{grid-template-columns:1fr 1fr;max-width:560px}}
-@media print{header.topo,.abas,footer,.nao-imprimir,.menu-lateral,.overlay-menu,#visaoInicio{display:none!important}body{background:#fff;color:#000}.cartao{border-color:#ccc;background:#fff}th{color:#000}}
+.kpis.seis{grid-template-columns:repeat(2,1fr)}
+.filtros{display:grid;grid-template-columns:1fr;gap:0 14px}
+.barra.negativa{background:var(--vermelho)}
+tfoot td{font-weight:700;color:var(--dourado);border-top:2px solid var(--dourado)}
+#folhaImpressao{display:none}
+@media(min-width:760px){.kpis.seis{grid-template-columns:repeat(3,1fr)}.filtros{grid-template-columns:1fr 1fr 1fr}}
+@media print{
+  @page{size:A4 landscape;margin:12mm}
+  header.topo,.abas,footer,.nao-imprimir,.menu-lateral,.overlay-menu,main{display:none!important}
+  body{background:#fff!important;color:#000!important;font-family:Arial,Helvetica,sans-serif}
+  #folhaImpressao{display:block!important;color:#000}
+  #folhaImpressao h1{font-size:18pt;margin-bottom:2mm}
+  #folhaImpressao h2{font-size:12pt;margin-bottom:4mm;color:#333;font-weight:400}
+  #folhaImpressao table{width:100%;border-collapse:collapse;font-size:10pt}
+  #folhaImpressao th,#folhaImpressao td{border:1px solid #999;padding:5px 7px;text-align:left;color:#000}
+  #folhaImpressao th{background:#f5c518;color:#000}
+  #folhaImpressao tfoot td{font-weight:700;background:#f3f3f3}
+  #folhaImpressao .rodape-folha{margin-top:5mm;font-size:8.5pt;color:#555}
+}
 </style>
 </head>
 <body>
@@ -327,10 +345,25 @@ body.menu-aberto{overflow:hidden}
         <div class="kpi"><div class="num" id="kpiPendentes">0</div><div class="rot">Aprovações pendentes</div></div>
       </div>
 
+      <div class="kpis seis">
+        <div class="kpi"><div class="num" id="kpiEquipe">0</div><div class="rot">Funcionários ativos</div></div>
+        <div class="kpi"><div class="num" id="kpiPresenca">0%</div><div class="rot">Presença hoje</div></div>
+        <div class="kpi"><div class="num" id="kpiHorasEquipe">0h</div><div class="rot">Horas da equipe no mês</div></div>
+        <div class="kpi"><div class="num" id="kpiExtrasEquipe">0h</div><div class="rot">Extras no mês</div></div>
+        <div class="kpi"><div class="num" id="kpiBancoEquipe">0h</div><div class="rot">Banco de horas da equipe</div></div>
+        <div class="kpi"><div class="num" id="kpiFaltasMes">0</div><div class="rot">Faltas no mês</div></div>
+      </div>
+
       <div class="cartao">
         <h2>Visão do dia</h2>
+        <div class="filtros nao-imprimir">
+          <div class="campo"><label for="buscaDia">Buscar funcionário</label><input id="buscaDia" placeholder="Nome ou cargo"></div>
+          <div class="campo"><label for="filtroSituacaoDia">Situação</label><select id="filtroSituacaoDia">
+            <option value="">Todas</option><option value="trabalhando">Trabalhando</option><option value="almoco">Em almoço</option>
+            <option value="saiu">Saiu</option><option value="sem">Sem registro</option><option value="atraso">Com atraso</option></select></div>
+        </div>
         <div class="tabela-wrap"><table>
-          <thead><tr><th>Funcionário</th><th>Entrada</th><th>Almoço</th><th>Volta</th><th>Saída</th><th>Situação</th></tr></thead>
+          <thead><tr><th>Funcionário</th><th>Jornada</th><th>Entrada</th><th>Almoço</th><th>Volta</th><th>Saída</th><th>Horas hoje</th><th>Situação</th></tr></thead>
           <tbody id="visaoDia"></tbody>
         </table></div>
         <div class="linha-acoes nao-imprimir">
@@ -346,11 +379,19 @@ body.menu-aberto{overflow:hidden}
         <div id="graficoHoras"></div>
         <h3>Atrasos por funcionário</h3>
         <div id="graficoAtrasos"></div>
+        <h3>Faltas por funcionário</h3>
+        <div id="graficoFaltas"></div>
+        <h3>Banco de horas por funcionário</h3>
+        <div id="graficoBanco"></div>
+        <h3>Presença nos últimos 7 dias</h3>
+        <div id="graficoPresencaSemana"></div>
       </div>
 
       <div class="cartao">
         <h2>Aprovações pendentes</h2>
         <div id="listaAprovacoes"></div>
+        <h3>Decisões recentes</h3>
+        <div id="listaDecisoes"></div>
       </div>
 
       <div class="cartao">
@@ -404,17 +445,36 @@ body.menu-aberto{overflow:hidden}
         <p class="ok-msg" id="msgFeriado"></p>
       </div>
 
+      <div class="cartao">
+        <h2>Configurações da empresa</h2>
+        <div class="grid2">
+          <div class="campo"><label for="cfgEmpresa">Nome da empresa</label><input id="cfgEmpresa"></div>
+          <div class="campo"><label for="cfgWhatsapp">WhatsApp do resumo (com DDI e DDD)</label><input id="cfgWhatsapp" inputmode="numeric" placeholder="5512991421077"></div>
+        </div>
+        <button class="btn" id="btnSalvarConfig">Salvar configurações</button>
+        <p class="ok-msg" id="msgConfig"></p>
+      </div>
+
       <div class="cartao" id="cartaoRelatorio">
         <h2>Relatório mensal</h2>
-        <div class="campo nao-imprimir"><label for="mesRelatorio">Mês</label><input type="month" id="mesRelatorio"></div>
+        <div class="filtros nao-imprimir">
+          <div class="campo"><label for="mesRelatorio">Mês</label><input type="month" id="mesRelatorio"></div>
+          <div class="campo"><label for="filtroFuncionarioRel">Funcionário</label><select id="filtroFuncionarioRel"><option value="">Todos</option></select></div>
+          <div class="campo"><label for="filtroSituacaoRel">Situação no mês</label><select id="filtroSituacaoRel">
+            <option value="">Todas</option><option value="atrasos">Com atrasos</option><option value="faltas">Com faltas</option>
+            <option value="extras">Com horas extras</option><option value="bancoNegativo">Banco negativo</option><option value="bancoPositivo">Banco positivo</option></select></div>
+        </div>
         <div class="tabela-wrap"><table>
           <thead><tr><th>Funcionário</th><th>Dias</th><th>Horas</th><th>Extras</th><th>Banco</th><th>Atrasos</th><th>Faltas</th></tr></thead>
           <tbody id="relatorioMensal"></tbody>
+          <tfoot id="relatorioTotais"></tfoot>
         </table></div>
         <div class="linha-acoes nao-imprimir">
+          <button class="btn pequeno" id="btnPdf">Exportar PDF</button>
           <button class="btn ghost pequeno" id="btnImprimir">Imprimir</button>
           <button class="btn ghost pequeno" id="btnCsv">Exportar CSV</button>
         </div>
+        <p class="ok-msg nao-imprimir" id="msgRelatorio"></p>
       </div>
 
       <button class="btn ghost nao-imprimir" id="btnSairGestor">Sair do painel</button>
@@ -427,6 +487,8 @@ body.menu-aberto{overflow:hidden}
   <strong>MRL Marques</strong> · Sistemas sob medida para a sua empresa ·
   <a href="https://wa.me/5512991421077" target="_blank" rel="noopener">(12) 99142-1077</a>
 </footer>
+
+<section id="folhaImpressao" aria-hidden="true"></section>
 
 <script src="js/app.js"></script>
 </body>
