@@ -348,17 +348,29 @@ function renderGestor() {
   var g = sessaoGestor, hoje = hojeISO(), mes = $('mesRelatorio').value || mesAtual();
   var ativos = g.funcionarios.filter(function (f) { return f.ativo === 'sim'; });
   var presentes = 0, almoco = 0, atrasos = 0;
-  $('visaoDia').innerHTML = ativos.map(function (f) {
+  var buscaDia = ($('buscaDia').value || '').toLowerCase();
+  var filtroDia = $('filtroSituacaoDia').value;
+  var linhasDia = ativos.map(function (f) {
     var mapa = mapaDia(registrosDe(g.registros, f.id, hoje));
-    var sit, tag;
-    if (!mapa.entrada) { sit = 'Sem registro'; tag = 'vermelho'; }
-    else if (mapa.saida) { sit = 'Saiu'; tag = 'cinza'; presentes++; }
-    else if (mapa.almoco_inicio && !mapa.almoco_volta) { sit = 'Em almoço'; tag = 'dourado'; presentes++; almoco++; }
-    else { sit = 'Trabalhando'; tag = 'verde'; presentes++; }
-    if (mapa.entrada && minDe(mapa.entrada.hora) > minDe(f.entrada) + (Number(f.toleranciaMin) || 0)) { atrasos++; sit += ' · atraso'; tag = 'vermelho'; }
-    function h(t) { return mapa[t] ? mapa[t].hora : '—'; }
-    return '<tr><td>' + esc(f.nome) + '</td><td>' + h('entrada') + '</td><td>' + h('almoco_inicio') + '</td><td>' + h('almoco_volta') + '</td><td>' + h('saida') + '</td><td><span class="tag ' + tag + '">' + sit + '</span></td></tr>';
-  }).join('');
+    var sit, tag, chave;
+    if (!mapa.entrada) { sit = 'Sem registro'; tag = 'vermelho'; chave = 'sem'; }
+    else if (mapa.saida) { sit = 'Saiu'; tag = 'cinza'; chave = 'saiu'; presentes++; }
+    else if (mapa.almoco_inicio && !mapa.almoco_volta) { sit = 'Em almoço'; tag = 'dourado'; chave = 'almoco'; presentes++; almoco++; }
+    else { sit = 'Trabalhando'; tag = 'verde'; chave = 'trabalhando'; presentes++; }
+    var atraso = !!(mapa.entrada && minDe(mapa.entrada.hora) > minDe(f.entrada) + (Number(f.toleranciaMin) || 0));
+    if (atraso) { atrasos++; sit += ' · atraso'; tag = 'vermelho'; }
+    return { f: f, mapa: mapa, sit: sit, tag: tag, chave: chave, atraso: atraso, minutos: minutosDia(mapa) };
+  });
+  var filtradasDia = linhasDia.filter(function (x) {
+    if (buscaDia && (x.f.nome + ' ' + x.f.cargo).toLowerCase().indexOf(buscaDia) === -1) return false;
+    if (filtroDia === 'atraso') return x.atraso;
+    if (filtroDia) return x.chave === filtroDia;
+    return true;
+  });
+  $('visaoDia').innerHTML = filtradasDia.length ? filtradasDia.map(function (x) {
+    function h(t) { return x.mapa[t] ? x.mapa[t].hora : '—'; }
+    return '<tr><td>' + esc(x.f.nome) + '<div class="muted">' + esc(x.f.cargo) + '</div></td><td>' + x.f.entrada + '–' + x.f.saida + '</td><td>' + h('entrada') + '</td><td>' + h('almoco_inicio') + '</td><td>' + h('almoco_volta') + '</td><td>' + h('saida') + '</td><td>' + (x.minutos ? fmtHoras(x.minutos) : '—') + '</td><td><span class="tag ' + x.tag + '">' + x.sit + '</span></td></tr>';
+  }).join('') : '<tr><td colspan="8" class="muted">Nenhum funcionário neste filtro.</td></tr>';
   var pendentes = g.solicitacoes.filter(function (s) { return s.status === 'pendente'; });
   $('kpiPresentes').textContent = presentes;
   $('kpiAlmoco').textContent = almoco;
@@ -366,14 +378,41 @@ function renderGestor() {
   $('kpiPendentes').textContent = pendentes.length;
 
   var resumos = ativos.map(function (f) { return { f: f, res: resumoMes(f, g.registros, g.feriados, mes) }; });
+  function barra(nome, valor, max, rotulo, classe) {
+    return '<div class="barra-linha"><span>' + esc(nome) + '</span><div class="barra-fundo"><div class="barra ' + (classe || '') + '" style="width:' + Math.round(Math.abs(valor) / max * 100) + '%"></div></div><span>' + rotulo + '</span></div>';
+  }
   var maxH = Math.max.apply(null, resumos.map(function (x) { return x.res.minutos; }).concat([1]));
   var maxA = Math.max.apply(null, resumos.map(function (x) { return x.res.atrasos; }).concat([1]));
-  $('graficoHoras').innerHTML = resumos.map(function (x) {
-    return '<div class="barra-linha"><span>' + esc(x.f.nome.split(' ')[0]) + '</span><div class="barra-fundo"><div class="barra" style="width:' + Math.round(x.res.minutos / maxH * 100) + '%"></div></div><span>' + fmtHoras(x.res.minutos) + '</span></div>';
-  }).join('');
-  $('graficoAtrasos').innerHTML = resumos.map(function (x) {
-    return '<div class="barra-linha"><span>' + esc(x.f.nome.split(' ')[0]) + '</span><div class="barra-fundo"><div class="barra" style="width:' + Math.round(x.res.atrasos / maxA * 100) + '%;background:var(--vermelho)"></div></div><span>' + x.res.atrasos + '</span></div>';
-  }).join('');
+  var maxF = Math.max.apply(null, resumos.map(function (x) { return x.res.faltas; }).concat([1]));
+  var maxB = Math.max.apply(null, resumos.map(function (x) { return Math.abs(x.res.banco); }).concat([1]));
+  $('graficoHoras').innerHTML = resumos.map(function (x) { return barra(x.f.nome.split(' ')[0], x.res.minutos, maxH, fmtHoras(x.res.minutos)); }).join('');
+  $('graficoAtrasos').innerHTML = resumos.map(function (x) { return barra(x.f.nome.split(' ')[0], x.res.atrasos, maxA, x.res.atrasos, 'negativa'); }).join('');
+  $('graficoFaltas').innerHTML = resumos.map(function (x) { return barra(x.f.nome.split(' ')[0], x.res.faltas, maxF, x.res.faltas, 'negativa'); }).join('');
+  $('graficoBanco').innerHTML = resumos.map(function (x) { return barra(x.f.nome.split(' ')[0], x.res.banco, maxB, fmtHoras(x.res.banco), x.res.banco < 0 ? 'negativa' : ''); }).join('');
+  var semana = [];
+  for (var sd = 6; sd >= 0; sd--) {
+    var dtS = new Date(); dtS.setDate(dtS.getDate() - sd);
+    var isoS = dtS.getFullYear() + '-' + String(dtS.getMonth() + 1).padStart(2, '0') + '-' + String(dtS.getDate()).padStart(2, '0');
+    var presentesS = ativos.filter(function (f) { return registrosDe(g.registros, f.id, isoS).some(function (r) { return r.tipo === 'entrada'; }); }).length;
+    semana.push({ rotulo: fmtData(isoS).slice(0, 5), valor: presentesS });
+  }
+  $('graficoPresencaSemana').innerHTML = semana.map(function (x) { return barra(x.rotulo, x.valor, Math.max(ativos.length, 1), x.valor + '/' + ativos.length); }).join('');
+  var tot = resumos.reduce(function (a, x) {
+    a.minutos += x.res.minutos; a.extras += x.res.extras; a.banco += x.res.banco; a.faltas += x.res.faltas; a.atrasos += x.res.atrasos; a.dias += x.res.dias; return a;
+  }, { minutos: 0, extras: 0, banco: 0, faltas: 0, atrasos: 0, dias: 0 });
+  $('kpiEquipe').textContent = ativos.length;
+  $('kpiPresenca').textContent = ativos.length ? Math.round(presentes / ativos.length * 100) + '%' : '0%';
+  $('kpiHorasEquipe').textContent = fmtHoras(tot.minutos);
+  $('kpiExtrasEquipe').textContent = fmtHoras(tot.extras);
+  $('kpiBancoEquipe').textContent = fmtHoras(tot.banco);
+  $('kpiFaltasMes').textContent = tot.faltas;
+  var decisoes = g.solicitacoes.filter(function (s) { return s.status !== 'pendente'; }).slice(-5).reverse();
+  $('listaDecisoes').innerHTML = decisoes.length ? decisoes.map(function (s) {
+    return '<div class="item-lista"><div><strong>' + esc(nomeFuncionario(s.funcionarioId)) + '</strong> · ' + fmtData(s.data) +
+      '<div class="muted">' + esc(s.descricao) + '</div></div><span class="tag ' + (s.status === 'aprovada' ? 'verde' : 'vermelho') + '">' + esc(s.status) + '</span></div>';
+  }).join('') : '<p class="muted">Nenhuma decisão registrada ainda.</p>';
+  if (document.activeElement !== $('cfgEmpresa')) $('cfgEmpresa').value = (g.config && g.config.empresa) || '';
+  if (document.activeElement !== $('cfgWhatsapp')) $('cfgWhatsapp').value = (g.config && g.config.whatsapp) || '';
 
   $('listaAprovacoes').innerHTML = pendentes.length ? pendentes.map(function (s) {
     return '<div class="item-lista"><div><strong>' + esc(nomeFuncionario(s.funcionarioId)) + '</strong> · ' +
@@ -407,11 +446,53 @@ function renderGestor() {
     b.addEventListener('click', function () { excluirFeriado(b.getAttribute('data-excluir-feriado')); });
   });
 
-  $('relatorioMensal').innerHTML = resumos.map(function (x) {
-    return '<tr><td>' + esc(x.f.nome) + '</td><td>' + x.res.dias + '</td><td>' + fmtHoras(x.res.minutos) + '</td><td>' +
+  var selFunc = $('filtroFuncionarioRel');
+  var valorSel = selFunc.value;
+  selFunc.innerHTML = '<option value="">Todos</option>' + ativos.map(function (f) { return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join('');
+  selFunc.value = valorSel;
+  var filtrados = resumosRelatorio();
+  $('relatorioMensal').innerHTML = filtrados.length ? filtrados.map(function (x) {
+    return '<tr><td>' + esc(x.f.nome) + '<div class="muted">' + esc(x.f.cargo) + '</div></td><td>' + x.res.dias + '</td><td>' + fmtHoras(x.res.minutos) + '</td><td>' +
       fmtHoras(x.res.extras) + '</td><td>' + fmtHoras(x.res.banco) + '</td><td>' + x.res.atrasos + '</td><td>' + x.res.faltas + '</td></tr>';
-  }).join('');
+  }).join('') : '<tr><td colspan="7" class="muted">Nenhum funcionário neste filtro.</td></tr>';
+  var tf = filtrados.reduce(function (a, x) {
+    a.dias += x.res.dias; a.minutos += x.res.minutos; a.extras += x.res.extras; a.banco += x.res.banco; a.atrasos += x.res.atrasos; a.faltas += x.res.faltas; return a;
+  }, { dias: 0, minutos: 0, extras: 0, banco: 0, atrasos: 0, faltas: 0 });
+  $('relatorioTotais').innerHTML = '<tr><td>Total (' + filtrados.length + ')</td><td>' + tf.dias + '</td><td>' + fmtHoras(tf.minutos) + '</td><td>' +
+    fmtHoras(tf.extras) + '</td><td>' + fmtHoras(tf.banco) + '</td><td>' + tf.atrasos + '</td><td>' + tf.faltas + '</td></tr>';
 }
+
+function resumosRelatorio() {
+  var g = sessaoGestor, mes = $('mesRelatorio').value || mesAtual();
+  var idFunc = $('filtroFuncionarioRel').value, sit = $('filtroSituacaoRel').value;
+  return g.funcionarios.filter(function (f) { return f.ativo === 'sim' && (!idFunc || f.id === idFunc); })
+    .map(function (f) { return { f: f, res: resumoMes(f, g.registros, g.feriados, mes) }; })
+    .filter(function (x) {
+      if (sit === 'atrasos') return x.res.atrasos > 0;
+      if (sit === 'faltas') return x.res.faltas > 0;
+      if (sit === 'extras') return x.res.extras > 0;
+      if (sit === 'bancoNegativo') return x.res.banco < 0;
+      if (sit === 'bancoPositivo') return x.res.banco > 0;
+      return true;
+    });
+}
+['buscaDia', 'filtroSituacaoDia', 'filtroFuncionarioRel', 'filtroSituacaoRel'].forEach(function (id) {
+  $(id).addEventListener('input', function () { if (sessaoGestor) renderGestor(); });
+  $(id).addEventListener('change', function () { if (sessaoGestor) renderGestor(); });
+});
+$('btnSalvarConfig').addEventListener('click', function () {
+  var empresa = $('cfgEmpresa').value.trim(), whatsapp = $('cfgWhatsapp').value.replace(/\D/g, '');
+  postGestor({ acao: 'salvarConfig', chaveConfig: 'empresa', valor: empresa }, function (r1) {
+    if (!r1.ok) { $('msgConfig').textContent = 'Erro ao salvar.'; return; }
+    postGestor({ acao: 'salvarConfig', chaveConfig: 'whatsapp', valor: whatsapp }, function (r2) {
+      if (!r2.ok) { $('msgConfig').textContent = 'Erro ao salvar o WhatsApp.'; return; }
+      sessaoGestor.config = sessaoGestor.config || {};
+      sessaoGestor.config.empresa = empresa; sessaoGestor.config.whatsapp = whatsapp;
+      if (empresa) { $('empresaNome').textContent = empresa; $('heroEmpresa').textContent = empresa; }
+      $('msgConfig').textContent = 'Configurações salvas.';
+    });
+  });
+});
 
 function postGestor(corpo, pronto) {
   if (DEMO) { pronto({ ok: true }); return; }
@@ -504,13 +585,133 @@ $('mesRelatorio').addEventListener('change', function () {
     if (r.ok) { sessaoGestor.registros = r.registros; renderGestor(); }
   });
 });
-$('btnImprimir').addEventListener('click', function () { window.print(); });
+function nomeMes(mes) {
+  var nomes = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+  return nomes[+mes.slice(5, 7) - 1] + ' de ' + mes.slice(0, 4);
+}
+function dadosRelatorio() {
+  var mes = $('mesRelatorio').value || mesAtual();
+  var itens = resumosRelatorio();
+  var total = itens.reduce(function (a, x) {
+    a.dias += x.res.dias; a.minutos += x.res.minutos; a.extras += x.res.extras; a.banco += x.res.banco; a.atrasos += x.res.atrasos; a.faltas += x.res.faltas; return a;
+  }, { dias: 0, minutos: 0, extras: 0, banco: 0, atrasos: 0, faltas: 0 });
+  return { mes: mes, itens: itens, total: total, empresa: (sessaoGestor.config && sessaoGestor.config.empresa) || 'Empresa' };
+}
+function montarFolhaImpressao() {
+  var d = dadosRelatorio();
+  $('folhaImpressao').innerHTML =
+    '<h1>Relatório mensal de ponto — ' + esc(d.empresa) + '</h1>' +
+    '<h2>' + nomeMes(d.mes) + ' · gerado em ' + fmtData(hojeISO()) + ' · MRL Marques</h2>' +
+    '<table><thead><tr><th>Funcionário</th><th>Cargo</th><th>Dias</th><th>Horas</th><th>Extras</th><th>Banco de horas</th><th>Atrasos</th><th>Faltas</th></tr></thead><tbody>' +
+    d.itens.map(function (x) {
+      return '<tr><td>' + esc(x.f.nome) + '</td><td>' + esc(x.f.cargo) + '</td><td>' + x.res.dias + '</td><td>' + fmtHoras(x.res.minutos) +
+        '</td><td>' + fmtHoras(x.res.extras) + '</td><td>' + fmtHoras(x.res.banco) + '</td><td>' + x.res.atrasos + '</td><td>' + x.res.faltas + '</td></tr>';
+    }).join('') +
+    '</tbody><tfoot><tr><td colspan="2">Total (' + d.itens.length + ' funcionários)</td><td>' + d.total.dias + '</td><td>' + fmtHoras(d.total.minutos) +
+    '</td><td>' + fmtHoras(d.total.extras) + '</td><td>' + fmtHoras(d.total.banco) + '</td><td>' + d.total.atrasos + '</td><td>' + d.total.faltas + '</td></tr></tfoot></table>' +
+    '<p class="rodape-folha">Controle interno de jornada — não é relógio de ponto fiscal homologado (Portaria 671). MRL Marques · Sistemas sob medida para a sua empresa.</p>';
+  return d;
+}
+$('btnImprimir').addEventListener('click', function () {
+  montarFolhaImpressao();
+  $('msgRelatorio').textContent = 'Abrindo a folha do relatório para impressão…';
+  setTimeout(function () { window.print(); }, 60);
+});
+window.addEventListener('afterprint', function () { $('msgRelatorio').textContent = ''; });
+
+/* PDF gerado no próprio aparelho, sem servidor e sem biblioteca externa */
+function pdfEscapar(s) {
+  return String(s).replace(/[\u2014\u2013]/g, '-').replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+}
+function gerarPdfRelatorio() {
+  var d = dadosRelatorio();
+  var colunas = [
+    { titulo: 'Funcionário', x: 36, valor: function (x) { return x.f.nome; } },
+    { titulo: 'Cargo', x: 205, valor: function (x) { return x.f.cargo; } },
+    { titulo: 'Dias', x: 330, valor: function (x) { return String(x.res.dias); } },
+    { titulo: 'Horas', x: 375, valor: function (x) { return fmtHoras(x.res.minutos); } },
+    { titulo: 'Extras', x: 440, valor: function (x) { return fmtHoras(x.res.extras); } },
+    { titulo: 'Banco', x: 505, valor: function (x) { return fmtHoras(x.res.banco); } },
+    { titulo: 'Atrasos', x: 575, valor: function (x) { return String(x.res.atrasos); } },
+    { titulo: 'Faltas', x: 645, valor: function (x) { return String(x.res.faltas); } }
+  ];
+  var linhasTotal = { f: { nome: 'TOTAL (' + d.itens.length + ')', cargo: '' }, res: d.total };
+  var paginas = [], atual = null, y = 0;
+  function novaPagina() {
+    atual = [];
+    atual.push('0.96 0.77 0.09 rg 0 545 842 50 re f');
+    atual.push('0 0 0 rg BT /F2 17 Tf 36 565 Td (' + pdfEscapar('Relatório mensal de ponto — ' + d.empresa) + ') Tj ET');
+    atual.push('0.2 0.2 0.2 rg BT /F1 11 Tf 36 530 Td (' + pdfEscapar(nomeMes(d.mes) + ' · gerado em ' + fmtData(hojeISO()) + ' · MRL Marques') + ') Tj ET');
+    atual.push('0 0 0 rg');
+    colunas.forEach(function (c) { atual.push('BT /F2 10 Tf ' + c.x + ' 505 Td (' + pdfEscapar(c.titulo) + ') Tj ET'); });
+    atual.push('0.96 0.77 0.09 RG 1.5 w 36 497 m 806 497 l S');
+    y = 478;
+    paginas.push(atual);
+  }
+  novaPagina();
+  d.itens.concat([linhasTotal]).forEach(function (x, i) {
+    if (y < 70) novaPagina();
+    var fonte = i === d.itens.length ? '/F2' : '/F1';
+    if (i === d.itens.length) atual.push('0.96 0.77 0.09 RG 1 w 36 ' + (y + 14) + ' m 806 ' + (y + 14) + ' l S');
+    colunas.forEach(function (c) {
+      atual.push('BT ' + fonte + ' 10 Tf ' + c.x + ' ' + y + ' Td (' + pdfEscapar(c.valor(x)) + ') Tj ET');
+    });
+    y -= 20;
+  });
+  atual.push('0.4 0.4 0.4 rg BT /F1 8 Tf 36 36 Td (' + pdfEscapar('Controle interno de jornada — não é relógio de ponto fiscal homologado (Portaria 671). MRL Marques.') + ') Tj ET');
+  var objetos = [];
+  objetos.push('<< /Type /Catalog /Pages 2 0 R >>');
+  var kids = paginas.map(function (_, i) { return (5 + i * 2) + ' 0 R'; }).join(' ');
+  objetos.push('<< /Type /Pages /Kids [' + kids + '] /Count ' + paginas.length + ' >>');
+  objetos.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  objetos.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  paginas.forEach(function (conteudo, i) {
+    var stream = conteudo.join('\n');
+    objetos.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (6 + i * 2) + ' 0 R >>');
+    objetos.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
+  });
+  var pdf = '%PDF-1.4\n', offsets = [];
+  objetos.forEach(function (obj, i) {
+    offsets.push(pdf.length);
+    pdf += (i + 1) + ' 0 obj\n' + obj + '\nendobj\n';
+  });
+  var xref = pdf.length;
+  pdf += 'xref\n0 ' + (objetos.length + 1) + '\n0000000000 65535 f \n';
+  offsets.forEach(function (o) { pdf += String(o).padStart(10, '0') + ' 00000 n \n'; });
+  pdf += 'trailer\n<< /Size ' + (objetos.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+  // WinAnsi: um byte por caractere (acentos do português cabem em latin-1)
+  var bytes = new Uint8Array(pdf.length);
+  for (var i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+$('btnPdf').addEventListener('click', function () {
+  try {
+    var blob = gerarPdfRelatorio();
+    var nome = 'relatorio-ponto-' + ($('mesRelatorio').value || mesAtual()) + '.pdf';
+    var arquivo = new File([blob], nome, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [arquivo] }) && /iPhone|iPad/.test(navigator.userAgent)) {
+      navigator.share({ files: [arquivo], title: 'Relatório mensal de ponto' }).then(function () {
+        $('msgRelatorio').textContent = 'PDF gerado: ' + nome;
+      }).catch(function () { });
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    $('msgRelatorio').textContent = 'PDF gerado e baixado: ' + nome;
+  } catch (e) {
+    $('msgRelatorio').textContent = 'Não foi possível gerar o PDF neste aparelho. Use Imprimir e salve como PDF.';
+  }
+});
 $('btnCsv').addEventListener('click', function () {
   var mes = $('mesRelatorio').value || mesAtual();
   var linhas = [['funcionario', 'cargo', 'dias', 'horas', 'extras', 'banco_horas', 'atrasos', 'faltas']];
-  sessaoGestor.funcionarios.filter(function (f) { return f.ativo === 'sim'; }).forEach(function (f) {
-    var r = resumoMes(f, sessaoGestor.registros, sessaoGestor.feriados, mes);
-    linhas.push([f.nome, f.cargo, r.dias, fmtHoras(r.minutos), fmtHoras(r.extras), fmtHoras(r.banco), r.atrasos, r.faltas]);
+  resumosRelatorio().forEach(function (x) {
+    linhas.push([x.f.nome, x.f.cargo, x.res.dias, fmtHoras(x.res.minutos), fmtHoras(x.res.extras), fmtHoras(x.res.banco), x.res.atrasos, x.res.faltas]);
   });
   var csv = linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
   var a = document.createElement('a');
