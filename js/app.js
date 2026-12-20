@@ -1,0 +1,522 @@
+'use strict';
+/* MRL Controle de Ponto — PWA + Google Sheets via Apps Script
+   Privacidade: a área do funcionário só libera após o código pessoal válido
+   e mostra apenas os dados dele. No modo real, a validação e o filtro são
+   feitos no Apps Script (servidor); a lista da equipe nunca é baixada aqui. */
+
+// URL do Apps Script publicado (/exec). Vazia = modo demonstração isolado.
+var URL_PLANILHA = '';
+
+var DEMO = !URL_PLANILHA;
+var TIPOS = [
+  { tipo: 'entrada', rotulo: 'Entrada' },
+  { tipo: 'almoco_inicio', rotulo: 'Saída p/ almoço' },
+  { tipo: 'almoco_volta', rotulo: 'Volta do almoço' },
+  { tipo: 'saida', rotulo: 'Saída' }
+];
+
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function hojeISO() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function mesAtual() { return hojeISO().slice(0, 7); }
+function horaAgora() { var d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+function minDe(hora) { var p = String(hora || '0:0').split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+function fmtHoras(min) { var s = min < 0 ? '-' : ''; min = Math.abs(Math.round(min)); return s + Math.floor(min / 60) + 'h' + String(min % 60).padStart(2, '0'); }
+function fmtData(iso) { var p = String(iso).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : iso; }
+
+/* ================= dados de demonstração (isolados no navegador) ================= */
+var db = null;
+function seedDemo() {
+  var funcs = [
+    ['F001', 'Ana Paula Souza', '1001', 'Atendente', '08:00', '17:00', 60, 10],
+    ['F002', 'Bruno Carvalho', '1002', 'Estoquista', '08:00', '17:00', 60, 10],
+    ['F003', 'Carla Mendes', '1003', 'Caixa', '09:00', '18:00', 60, 10],
+    ['F004', 'Diego Ferreira', '1004', 'Entregador', '08:30', '17:30', 60, 10],
+    ['F005', 'Elisa Rocha', '1005', 'Vendedora', '09:00', '18:00', 60, 10],
+    ['F006', 'Felipe Santos', '1006', 'Auxiliar', '07:30', '16:30', 60, 5],
+    ['F007', 'Gabriela Lima', '1007', 'Atendente', '08:00', '17:00', 60, 10],
+    ['F008', 'Henrique Alves', '1008', 'Gerente de loja', '08:00', '18:00', 60, 15]
+  ].map(function (f) { return { id: f[0], nome: f[1], codigo: f[2], cargo: f[3], entrada: f[4], saida: f[5], almocoMin: f[6], toleranciaMin: f[7], ativo: 'sim' }; });
+  var regs = [], n = 1, hoje = new Date();
+  function rnd(seed) { var x = Math.sin(seed) * 10000; return x - Math.floor(x); }
+  for (var d = 1; d <= hoje.getDate(); d++) {
+    var dt = new Date(hoje.getFullYear(), hoje.getMonth(), d);
+    if (dt.getDay() === 0 || dt.getDay() === 6) continue;
+    var iso = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+    funcs.forEach(function (f, i) {
+      if (rnd(d * 31 + i * 7) < 0.06) return;
+      var ent = minDe(f.entrada) + Math.round(rnd(d + i) * 24) - 6;
+      var alm = 720 + Math.round(rnd(d * 3 + i) * 15) - 5;
+      var volta = alm + 60 + Math.round(rnd(d * 5 + i) * 11) - 3;
+      var sai = minDe(f.saida) + Math.round(rnd(d * 7 + i) * 40) - 5;
+      [['entrada', ent], ['almoco_inicio', alm], ['almoco_volta', volta], ['saida', sai]].forEach(function (par) {
+        if (d === hoje.getDate() && par[1] > hoje.getHours() * 60 + hoje.getMinutes()) return;
+        regs.push({ id: 'R' + (n++), funcionarioId: f.id, data: iso, tipo: par[0], hora: String(Math.floor(par[1] / 60)).padStart(2, '0') + ':' + String(par[1] % 60).padStart(2, '0'), origem: 'funcionario', observacao: '' });
+      });
+    });
+  }
+  return {
+    funcionarios: funcs, registros: regs,
+    solicitacoes: [
+      { id: 'S001', funcionarioId: 'F002', data: hojeISO(), tipo: 'justificativa', descricao: 'Atraso por trânsito na avenida principal.', status: 'pendente', criadoEm: hojeISO() },
+      { id: 'S002', funcionarioId: 'F005', data: hojeISO(), tipo: 'ajuste', descricao: 'Esqueci de registrar a volta do almoço às 13:02.', status: 'pendente', criadoEm: hojeISO() },
+      { id: 'S003', funcionarioId: 'F007', data: hojeISO(), tipo: 'justificativa', descricao: 'Consulta médica pela manhã, atestado em mãos.', status: 'pendente', criadoEm: hojeISO() }
+    ],
+    feriados: [
+      { data: hoje.getFullYear() + '-12-25', descricao: 'Natal', tipo: 'feriado' },
+      { data: (hoje.getFullYear() + 1) + '-01-01', descricao: 'Ano Novo', tipo: 'feriado' }
+    ],
+    config: { empresa: 'Comercial Horizonte', whatsapp: '5512991421077' }
+  };
+}
+if (DEMO) db = seedDemo();
+
+/* ================= comunicação ================= */
+function apiGet(params) {
+  var qs = Object.keys(params).map(function (k) { return k + '=' + encodeURIComponent(params[k]); }).join('&');
+  return fetch(URL_PLANILHA + '?' + qs).then(function (r) { return r.json(); });
+}
+function apiPost(corpo) {
+  return fetch(URL_PLANILHA, { method: 'POST', body: JSON.stringify(corpo) }).then(function (r) { return r.json(); });
+}
+
+/* ================= cálculos ================= */
+function jornadaEsperada(f) { return minDe(f.saida) - minDe(f.entrada) - (Number(f.almocoMin) || 0); }
+function registrosDe(registros, funcionarioId, data) {
+  return registros.filter(function (r) { return r.funcionarioId === funcionarioId && r.data === data; });
+}
+function mapaDia(regs) { var m = {}; regs.forEach(function (r) { m[r.tipo] = r; }); return m; }
+function minutosDia(m) {
+  var total = 0;
+  if (m.entrada && m.almoco_inicio) total += minDe(m.almoco_inicio.hora) - minDe(m.entrada.hora);
+  if (m.almoco_volta && m.saida) total += minDe(m.saida.hora) - minDe(m.almoco_volta.hora);
+  if (m.entrada && m.saida && !m.almoco_inicio) total = minDe(m.saida.hora) - minDe(m.entrada.hora);
+  return Math.max(0, total);
+}
+function resumoMes(f, registros, feriados, mes) {
+  var porData = {};
+  registros.filter(function (r) { return r.funcionarioId === f.id && String(r.data).slice(0, 7) === mes; })
+    .forEach(function (r) { (porData[r.data] = porData[r.data] || []).push(r); });
+  var fer = {}; (feriados || []).forEach(function (x) { fer[x.data] = x; });
+  var res = { dias: 0, minutos: 0, extras: 0, banco: 0, atrasos: 0, faltas: 0, linhas: [] };
+  var ano = +mes.slice(0, 4), m = +mes.slice(5, 7), ultimo = new Date(ano, m, 0).getDate();
+  for (var d = 1; d <= ultimo; d++) {
+    var dt = new Date(ano, m - 1, d);
+    var iso = mes + '-' + String(d).padStart(2, '0');
+    var regs = porData[iso] || [], mapa = mapaDia(regs);
+    var util = dt.getDay() !== 0 && dt.getDay() !== 6 && !fer[iso];
+    var linha = { data: iso, mapa: mapa, minutos: minutosDia(mapa), situacao: '', tag: 'cinza' };
+    if (regs.length) {
+      res.dias++; res.minutos += linha.minutos;
+      var saldo = linha.minutos - jornadaEsperada(f);
+      if (mapa.saida) { res.banco += saldo; if (saldo > 0) res.extras += saldo; }
+      if (mapa.entrada && minDe(mapa.entrada.hora) > minDe(f.entrada) + (Number(f.toleranciaMin) || 0)) {
+        res.atrasos++; linha.situacao = 'Atraso'; linha.tag = 'vermelho';
+      } else if (mapa.saida) { linha.situacao = 'Completo'; linha.tag = 'verde'; }
+      else if (mapa.almoco_inicio && !mapa.almoco_volta) { linha.situacao = 'Em almoço'; linha.tag = 'dourado'; }
+      else { linha.situacao = 'Trabalhando'; linha.tag = 'dourado'; }
+    } else if (util && iso < hojeISO()) {
+      res.faltas++; linha.situacao = 'Falta'; linha.tag = 'vermelho';
+    } else if (fer[iso]) { linha.situacao = fer[iso].descricao; linha.tag = 'cinza'; }
+    else if (!util) { linha.situacao = 'Fim de semana'; }
+    else { linha.situacao = 'Hoje'; linha.tag = 'dourado'; }
+    if (iso <= hojeISO()) res.linhas.push(linha);
+  }
+  return res;
+}
+
+/* ================= estado da sessão ================= */
+var sessaoFuncionario = null; // {codigo, funcionario, registros, solicitacoes, feriados}
+var sessaoGestor = null;      // {chave, funcionarios, registros, solicitacoes, feriados, config}
+
+/* ================= abas ================= */
+function mostrarAba(qual) {
+  $('abaFuncionario').classList.toggle('ativa', qual === 'funcionario');
+  $('abaGestor').classList.toggle('ativa', qual === 'gestor');
+  $('visaoFuncionario').classList.toggle('oculto', qual !== 'funcionario');
+  $('visaoGestor').classList.toggle('oculto', qual !== 'gestor');
+}
+$('abaFuncionario').addEventListener('click', function () { mostrarAba('funcionario'); });
+$('abaGestor').addEventListener('click', function () { mostrarAba('gestor'); });
+
+/* ================= funcionário: portão de código ================= */
+function entrarFuncionario() {
+  var codigo = $('codigoAcesso').value.trim();
+  $('erroFuncionario').textContent = '';
+  if (!codigo) { $('erroFuncionario').textContent = 'Digite seu código pessoal.'; return; }
+  if (DEMO) {
+    var f = db.funcionarios.filter(function (x) { return x.codigo === codigo && x.ativo === 'sim'; })[0];
+    if (!f) { $('erroFuncionario').textContent = 'Código inválido. Confira e tente novamente.'; return; }
+    // Na demonstração, filtramos aqui; no modo real o servidor já devolve só os dados dele.
+    sessaoFuncionario = {
+      codigo: codigo, funcionario: f,
+      registros: db.registros.filter(function (r) { return r.funcionarioId === f.id; }),
+      solicitacoes: db.solicitacoes.filter(function (s) { return s.funcionarioId === f.id; }),
+      feriados: db.feriados
+    };
+    abrirPainelFuncionario();
+    return;
+  }
+  $('btnEntrarFuncionario').disabled = true;
+  apiGet({ acao: 'funcionario', codigo: codigo, mes: mesAtual() }).then(function (r) {
+    $('btnEntrarFuncionario').disabled = false;
+    if (!r.ok) { $('erroFuncionario').textContent = 'Código inválido. Confira e tente novamente.'; return; }
+    sessaoFuncionario = { codigo: codigo, funcionario: r.funcionario, registros: r.registros, solicitacoes: r.solicitacoes, feriados: r.feriados };
+    if (r.empresa) $('empresaNome').textContent = r.empresa;
+    abrirPainelFuncionario();
+  }).catch(function () {
+    $('btnEntrarFuncionario').disabled = false;
+    $('erroFuncionario').textContent = 'Sem conexão com o servidor. Tente novamente.';
+  });
+}
+$('btnEntrarFuncionario').addEventListener('click', entrarFuncionario);
+$('codigoAcesso').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrarFuncionario(); });
+
+function abrirPainelFuncionario() {
+  $('portaoFuncionario').classList.add('oculto');
+  $('painelFuncionario').classList.remove('oculto');
+  $('solData').value = hojeISO();
+  renderFuncionario();
+}
+$('btnSairFuncionario').addEventListener('click', function () {
+  sessaoFuncionario = null;
+  $('codigoAcesso').value = '';
+  $('painelFuncionario').classList.add('oculto');
+  $('portaoFuncionario').classList.remove('oculto');
+});
+
+function renderFuncionario() {
+  var s = sessaoFuncionario, f = s.funcionario;
+  $('saudacaoFuncionario').textContent = 'Olá, ' + f.nome.split(' ')[0] + '!';
+  $('cargoFuncionario').textContent = f.nome + ' · ' + f.cargo + ' · jornada ' + f.entrada + ' às ' + f.saida;
+  var hoje = hojeISO();
+  var mapa = mapaDia(registrosDe(s.registros, f.id, hoje));
+  var feitos = TIPOS.filter(function (t) { return mapa[t.tipo]; }).length;
+  $('pontosHoje').innerHTML = TIPOS.map(function (t, i) {
+    var reg = mapa[t.tipo];
+    var classe = reg ? 'feito' : (i === feitos ? 'proximo' : '');
+    var hora = reg ? reg.hora : (i === feitos ? 'Registrar' : '--:--');
+    return '<button class="ponto ' + classe + '" data-tipo="' + t.tipo + '" ' + (reg || i !== feitos ? 'disabled' : '') + '>' +
+      '<div class="rotulo">' + t.rotulo + '</div><div class="hora">' + hora + '</div></button>';
+  }).join('');
+  Array.prototype.forEach.call($('pontosHoje').querySelectorAll('.ponto.proximo'), function (b) {
+    b.addEventListener('click', function () { registrarPonto(b.getAttribute('data-tipo')); });
+  });
+  var res = resumoMes(f, s.registros, s.feriados, mesAtual());
+  $('kpiHorasMes').textContent = fmtHoras(res.minutos);
+  $('kpiBanco').textContent = fmtHoras(res.banco);
+  $('kpiExtras').textContent = fmtHoras(res.extras);
+  $('kpiFaltas').textContent = res.faltas;
+  $('historicoFuncionario').innerHTML = res.linhas.slice().reverse().map(function (l) {
+    function h(t) { return l.mapa[t] ? l.mapa[t].hora : '—'; }
+    return '<tr><td>' + fmtData(l.data) + '</td><td>' + h('entrada') + '</td><td>' + h('almoco_inicio') + '</td><td>' +
+      h('almoco_volta') + '</td><td>' + h('saida') + '</td><td>' + (l.minutos ? fmtHoras(l.minutos) : '—') +
+      '</td><td><span class="tag ' + l.tag + '">' + esc(l.situacao) + '</span></td></tr>';
+  }).join('');
+  $('minhasSolicitacoes').innerHTML = s.solicitacoes.length ? s.solicitacoes.slice().reverse().map(function (x) {
+    var tag = x.status === 'aprovada' ? 'verde' : x.status === 'recusada' ? 'vermelho' : 'dourado';
+    return '<div class="item-lista"><div><strong>' + (x.tipo === 'ajuste' ? 'Ajuste' : 'Justificativa') + '</strong> · ' + fmtData(x.data) +
+      '<div class="muted">' + esc(x.descricao) + '</div></div><span class="tag ' + tag + '">' + esc(x.status) + '</span></div>';
+  }).join('') : '<p class="muted">Nenhuma solicitação enviada.</p>';
+}
+
+function registrarPonto(tipo) {
+  $('erroPonto').textContent = ''; $('msgPonto').textContent = '';
+  var s = sessaoFuncionario;
+  if (DEMO) {
+    var reg = { id: 'R' + Date.now(), funcionarioId: s.funcionario.id, data: hojeISO(), tipo: tipo, hora: horaAgora(), origem: 'funcionario', observacao: '' };
+    db.registros.push(reg); s.registros.push(reg);
+    $('msgPonto').textContent = 'Ponto registrado às ' + reg.hora + '.';
+    renderFuncionario();
+    return;
+  }
+  apiPost({ acao: 'registrarPonto', codigo: s.codigo, tipo: tipo }).then(function (r) {
+    if (!r.ok) { $('erroPonto').textContent = 'Não foi possível registrar. Atualize e tente novamente.'; return; }
+    s.registros.push(r.registro);
+    $('msgPonto').textContent = 'Ponto registrado às ' + r.registro.hora + ' (hora do servidor).';
+    renderFuncionario();
+  }).catch(function () { $('erroPonto').textContent = 'Sem conexão com o servidor.'; });
+}
+
+$('btnEnviarSolicitacao').addEventListener('click', function () {
+  var s = sessaoFuncionario;
+  var dados = { tipo: $('solTipo').value, data: $('solData').value || hojeISO(), descricao: $('solDescricao').value.trim() };
+  if (!dados.descricao) { $('msgSolicitacao').textContent = 'Descreva o motivo antes de enviar.'; return; }
+  function pronto(sol) {
+    s.solicitacoes.push(sol);
+    $('solDescricao').value = '';
+    $('msgSolicitacao').textContent = 'Solicitação enviada para aprovação do gestor.';
+    renderFuncionario();
+  }
+  if (DEMO) {
+    var sol = { id: 'S' + Date.now(), funcionarioId: s.funcionario.id, data: dados.data, tipo: dados.tipo, descricao: dados.descricao, status: 'pendente', criadoEm: hojeISO() };
+    db.solicitacoes.push(sol); pronto(sol); return;
+  }
+  apiPost({ acao: 'solicitar', codigo: s.codigo, tipo: dados.tipo, data: dados.data, descricao: dados.descricao })
+    .then(function (r) { if (r.ok) pronto(r.solicitacao); else $('msgSolicitacao').textContent = 'Erro ao enviar. Tente novamente.'; })
+    .catch(function () { $('msgSolicitacao').textContent = 'Sem conexão com o servidor.'; });
+});
+
+/* ================= gestor ================= */
+function entrarGestor() {
+  var chave = $('senhaGestor').value;
+  $('erroGestor').textContent = '';
+  if (DEMO) {
+    if (chave !== 'gestor') { $('erroGestor').textContent = 'Senha incorreta.'; return; }
+    sessaoGestor = { chave: chave, funcionarios: db.funcionarios, registros: db.registros, solicitacoes: db.solicitacoes, feriados: db.feriados, config: db.config };
+    abrirPainelGestor(); return;
+  }
+  $('btnEntrarGestor').disabled = true;
+  apiGet({ acao: 'painel', chave: chave, mes: mesAtual() }).then(function (r) {
+    $('btnEntrarGestor').disabled = false;
+    if (!r.ok) { $('erroGestor').textContent = 'Senha incorreta.'; return; }
+    sessaoGestor = { chave: chave, funcionarios: r.funcionarios, registros: r.registros, solicitacoes: r.solicitacoes, feriados: r.feriados, config: r.config || {} };
+    if (r.config && r.config.empresa) $('empresaNome').textContent = r.config.empresa;
+    abrirPainelGestor();
+  }).catch(function () {
+    $('btnEntrarGestor').disabled = false;
+    $('erroGestor').textContent = 'Sem conexão com o servidor. Tente novamente.';
+  });
+}
+$('btnEntrarGestor').addEventListener('click', entrarGestor);
+$('senhaGestor').addEventListener('keydown', function (e) { if (e.key === 'Enter') entrarGestor(); });
+$('btnSairGestor').addEventListener('click', function () {
+  sessaoGestor = null; $('senhaGestor').value = '';
+  $('painelGestor').classList.add('oculto');
+  $('portaoGestor').classList.remove('oculto');
+});
+
+function abrirPainelGestor() {
+  $('portaoGestor').classList.add('oculto');
+  $('painelGestor').classList.remove('oculto');
+  $('mesRelatorio').value = mesAtual();
+  $('ajData').value = hojeISO();
+  $('ferData').value = hojeISO();
+  renderGestor();
+}
+
+function nomeFuncionario(id) {
+  var f = sessaoGestor.funcionarios.filter(function (x) { return x.id === id; })[0];
+  return f ? f.nome : id;
+}
+
+function renderGestor() {
+  var g = sessaoGestor, hoje = hojeISO(), mes = $('mesRelatorio').value || mesAtual();
+  var ativos = g.funcionarios.filter(function (f) { return f.ativo === 'sim'; });
+  var presentes = 0, almoco = 0, atrasos = 0;
+  $('visaoDia').innerHTML = ativos.map(function (f) {
+    var mapa = mapaDia(registrosDe(g.registros, f.id, hoje));
+    var sit, tag;
+    if (!mapa.entrada) { sit = 'Sem registro'; tag = 'vermelho'; }
+    else if (mapa.saida) { sit = 'Saiu'; tag = 'cinza'; presentes++; }
+    else if (mapa.almoco_inicio && !mapa.almoco_volta) { sit = 'Em almoço'; tag = 'dourado'; presentes++; almoco++; }
+    else { sit = 'Trabalhando'; tag = 'verde'; presentes++; }
+    if (mapa.entrada && minDe(mapa.entrada.hora) > minDe(f.entrada) + (Number(f.toleranciaMin) || 0)) { atrasos++; sit += ' · atraso'; tag = 'vermelho'; }
+    function h(t) { return mapa[t] ? mapa[t].hora : '—'; }
+    return '<tr><td>' + esc(f.nome) + '</td><td>' + h('entrada') + '</td><td>' + h('almoco_inicio') + '</td><td>' + h('almoco_volta') + '</td><td>' + h('saida') + '</td><td><span class="tag ' + tag + '">' + sit + '</span></td></tr>';
+  }).join('');
+  var pendentes = g.solicitacoes.filter(function (s) { return s.status === 'pendente'; });
+  $('kpiPresentes').textContent = presentes;
+  $('kpiAlmoco').textContent = almoco;
+  $('kpiAtrasos').textContent = atrasos;
+  $('kpiPendentes').textContent = pendentes.length;
+
+  var resumos = ativos.map(function (f) { return { f: f, res: resumoMes(f, g.registros, g.feriados, mes) }; });
+  var maxH = Math.max.apply(null, resumos.map(function (x) { return x.res.minutos; }).concat([1]));
+  var maxA = Math.max.apply(null, resumos.map(function (x) { return x.res.atrasos; }).concat([1]));
+  $('graficoHoras').innerHTML = resumos.map(function (x) {
+    return '<div class="barra-linha"><span>' + esc(x.f.nome.split(' ')[0]) + '</span><div class="barra-fundo"><div class="barra" style="width:' + Math.round(x.res.minutos / maxH * 100) + '%"></div></div><span>' + fmtHoras(x.res.minutos) + '</span></div>';
+  }).join('');
+  $('graficoAtrasos').innerHTML = resumos.map(function (x) {
+    return '<div class="barra-linha"><span>' + esc(x.f.nome.split(' ')[0]) + '</span><div class="barra-fundo"><div class="barra" style="width:' + Math.round(x.res.atrasos / maxA * 100) + '%;background:var(--vermelho)"></div></div><span>' + x.res.atrasos + '</span></div>';
+  }).join('');
+
+  $('listaAprovacoes').innerHTML = pendentes.length ? pendentes.map(function (s) {
+    return '<div class="item-lista"><div><strong>' + esc(nomeFuncionario(s.funcionarioId)) + '</strong> · ' +
+      (s.tipo === 'ajuste' ? 'Ajuste' : 'Justificativa') + ' · ' + fmtData(s.data) +
+      '<div class="muted">' + esc(s.descricao) + '</div></div>' +
+      '<div style="display:flex;gap:6px"><button class="btn pequeno" data-aprovar="' + s.id + '">Aprovar</button>' +
+      '<button class="btn ghost pequeno" data-recusar="' + s.id + '">Recusar</button></div></div>';
+  }).join('') : '<p class="muted">Nenhuma solicitação pendente.</p>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-aprovar],[data-recusar]'), function (b) {
+    b.addEventListener('click', function () {
+      responderSolicitacao(b.getAttribute('data-aprovar') || b.getAttribute('data-recusar'), !!b.getAttribute('data-aprovar'));
+    });
+  });
+
+  $('listaFuncionarios').innerHTML = g.funcionarios.map(function (f) {
+    return '<div class="item-lista"><div><strong>' + esc(f.nome) + '</strong> <span class="tag ' + (f.ativo === 'sim' ? 'verde' : 'cinza') + '">' + (f.ativo === 'sim' ? 'ativo' : 'inativo') + '</span>' +
+      '<div class="muted">' + esc(f.cargo) + ' · código ' + esc(f.codigo) + ' · ' + f.entrada + ' às ' + f.saida + ' · almoço ' + f.almocoMin + 'min · tolerância ' + f.toleranciaMin + 'min</div></div>' +
+      '<button class="btn ghost pequeno" data-editar="' + f.id + '">Editar</button></div>';
+  }).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-editar]'), function (b) {
+    b.addEventListener('click', function () { editarFuncionario(b.getAttribute('data-editar')); });
+  });
+  $('ajFuncionario').innerHTML = ativos.map(function (f) { return '<option value="' + f.id + '">' + esc(f.nome) + '</option>'; }).join('');
+
+  $('listaFeriados').innerHTML = g.feriados.length ? g.feriados.map(function (x) {
+    return '<div class="item-lista"><div><strong>' + fmtData(x.data) + '</strong> · ' + esc(x.descricao) +
+      ' <span class="tag cinza">' + esc(x.tipo) + '</span></div>' +
+      '<button class="btn ghost pequeno" data-excluir-feriado="' + x.data + '">Excluir</button></div>';
+  }).join('') : '<p class="muted">Nenhum feriado ou folga cadastrado.</p>';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-excluir-feriado]'), function (b) {
+    b.addEventListener('click', function () { excluirFeriado(b.getAttribute('data-excluir-feriado')); });
+  });
+
+  $('relatorioMensal').innerHTML = resumos.map(function (x) {
+    return '<tr><td>' + esc(x.f.nome) + '</td><td>' + x.res.dias + '</td><td>' + fmtHoras(x.res.minutos) + '</td><td>' +
+      fmtHoras(x.res.extras) + '</td><td>' + fmtHoras(x.res.banco) + '</td><td>' + x.res.atrasos + '</td><td>' + x.res.faltas + '</td></tr>';
+  }).join('');
+}
+
+function postGestor(corpo, pronto) {
+  if (DEMO) { pronto({ ok: true }); return; }
+  corpo.chave = sessaoGestor.chave;
+  apiPost(corpo).then(pronto).catch(function () { alert('Sem conexão com o servidor.'); });
+}
+
+function responderSolicitacao(id, aprovada) {
+  postGestor({ acao: 'responderSolicitacao', id: id, aprovada: aprovada }, function (r) {
+    if (!r.ok) return;
+    sessaoGestor.solicitacoes.forEach(function (s) { if (s.id === id) s.status = aprovada ? 'aprovada' : 'recusada'; });
+    renderGestor();
+  });
+}
+
+function editarFuncionario(id) {
+  var f = sessaoGestor.funcionarios.filter(function (x) { return x.id === id; })[0];
+  if (!f) return;
+  $('tituloFormFuncionario').textContent = 'Editar funcionário';
+  $('fId').value = f.id; $('fNome').value = f.nome; $('fCargo').value = f.cargo;
+  $('fCodigo').value = f.codigo; $('fAtivo').value = f.ativo;
+  $('fEntrada').value = f.entrada; $('fSaida').value = f.saida;
+  $('fAlmoco').value = f.almocoMin; $('fTolerancia').value = f.toleranciaMin;
+}
+function limparFormFuncionario() {
+  $('tituloFormFuncionario').textContent = 'Novo funcionário';
+  ['fId', 'fNome', 'fCargo', 'fCodigo'].forEach(function (id) { $(id).value = ''; });
+  $('fAtivo').value = 'sim'; $('fEntrada').value = '08:00'; $('fSaida').value = '17:00';
+  $('fAlmoco').value = 60; $('fTolerancia').value = 10;
+}
+$('btnLimparFuncionario').addEventListener('click', limparFormFuncionario);
+$('btnSalvarFuncionario').addEventListener('click', function () {
+  $('erroFuncionarioGestor').textContent = ''; $('msgFuncionario').textContent = '';
+  var f = {
+    id: $('fId').value || '', nome: $('fNome').value.trim(), cargo: $('fCargo').value.trim(),
+    codigo: $('fCodigo').value.trim(), ativo: $('fAtivo').value, entrada: $('fEntrada').value,
+    saida: $('fSaida').value, almocoMin: Number($('fAlmoco').value) || 60, toleranciaMin: Number($('fTolerancia').value) || 0
+  };
+  if (!f.nome || !f.codigo) { $('erroFuncionarioGestor').textContent = 'Informe nome e código pessoal.'; return; }
+  var conflito = sessaoGestor.funcionarios.some(function (x) { return x.codigo === f.codigo && x.id !== f.id && x.ativo === 'sim' && f.ativo === 'sim'; });
+  if (conflito) { $('erroFuncionarioGestor').textContent = 'Este código já está em uso por outro funcionário ativo.'; return; }
+  postGestor({ acao: 'salvarFuncionario', funcionario: f }, function (r) {
+    if (!r.ok) { $('erroFuncionarioGestor').textContent = r.erro === 'codigo_em_uso' ? 'Este código já está em uso.' : 'Erro ao salvar.'; return; }
+    var salvo = r.funcionario || f;
+    if (!salvo.id) salvo.id = 'F' + Date.now();
+    var i = sessaoGestor.funcionarios.findIndex(function (x) { return x.id === salvo.id; });
+    if (i >= 0) sessaoGestor.funcionarios[i] = salvo; else sessaoGestor.funcionarios.push(salvo);
+    $('msgFuncionario').textContent = 'Funcionário salvo.';
+    limparFormFuncionario(); renderGestor();
+  });
+});
+
+$('btnAjusteManual').addEventListener('click', function () {
+  var reg = {
+    funcionarioId: $('ajFuncionario').value, tipo: $('ajTipo').value, data: $('ajData').value,
+    hora: $('ajHora').value, observacao: $('ajObs').value.trim() || 'Ajuste manual do gestor'
+  };
+  if (!reg.data || !reg.hora) { $('msgAjuste').textContent = 'Informe data e hora do ajuste.'; return; }
+  postGestor({ acao: 'ajusteManual', funcionarioId: reg.funcionarioId, tipo: reg.tipo, data: reg.data, hora: reg.hora, observacao: reg.observacao }, function (r) {
+    if (!r.ok) { $('msgAjuste').textContent = 'Erro ao registrar ajuste.'; return; }
+    sessaoGestor.registros.push(r.registro || { id: 'R' + Date.now(), funcionarioId: reg.funcionarioId, data: reg.data, tipo: reg.tipo, hora: reg.hora, origem: 'ajuste_gestor', observacao: reg.observacao });
+    $('msgAjuste').textContent = 'Ajuste registrado e marcado como ajuste do gestor.';
+    renderGestor();
+  });
+});
+
+$('btnSalvarFeriado').addEventListener('click', function () {
+  var fer = { data: $('ferData').value, descricao: $('ferDescricao').value.trim(), tipo: $('ferTipo').value };
+  if (!fer.data || !fer.descricao) { $('msgFeriado').textContent = 'Informe data e descrição.'; return; }
+  postGestor({ acao: 'salvarFeriado', data: fer.data, descricao: fer.descricao, tipo: fer.tipo }, function (r) {
+    if (!r.ok) return;
+    sessaoGestor.feriados.push(fer);
+    $('ferDescricao').value = '';
+    $('msgFeriado').textContent = 'Feriado/folga adicionado.';
+    renderGestor();
+  });
+});
+function excluirFeriado(data) {
+  postGestor({ acao: 'excluirFeriado', data: data }, function (r) {
+    if (!r.ok) return;
+    sessaoGestor.feriados = sessaoGestor.feriados.filter(function (x) { return x.data !== data; });
+    renderGestor();
+  });
+}
+
+$('mesRelatorio').addEventListener('change', function () {
+  var mes = $('mesRelatorio').value;
+  if (DEMO || mes === mesAtual()) { renderGestor(); return; }
+  apiGet({ acao: 'painel', chave: sessaoGestor.chave, mes: mes }).then(function (r) {
+    if (r.ok) { sessaoGestor.registros = r.registros; renderGestor(); }
+  });
+});
+$('btnImprimir').addEventListener('click', function () { window.print(); });
+$('btnCsv').addEventListener('click', function () {
+  var mes = $('mesRelatorio').value || mesAtual();
+  var linhas = [['funcionario', 'cargo', 'dias', 'horas', 'extras', 'banco_horas', 'atrasos', 'faltas']];
+  sessaoGestor.funcionarios.filter(function (f) { return f.ativo === 'sim'; }).forEach(function (f) {
+    var r = resumoMes(f, sessaoGestor.registros, sessaoGestor.feriados, mes);
+    linhas.push([f.nome, f.cargo, r.dias, fmtHoras(r.minutos), fmtHoras(r.extras), fmtHoras(r.banco), r.atrasos, r.faltas]);
+  });
+  var csv = linhas.map(function (l) { return l.map(function (c) { return '"' + String(c).replace(/"/g, '""') + '"'; }).join(';'); }).join('\n');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = 'relatorio-ponto-' + mes + '.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+function textoResumo() {
+  var g = sessaoGestor, hoje = hojeISO();
+  var linhas = ['*Controle de Ponto — ' + fmtData(hoje) + '*', (g.config && g.config.empresa) || ''];
+  g.funcionarios.filter(function (f) { return f.ativo === 'sim'; }).forEach(function (f) {
+    var mapa = mapaDia(registrosDe(g.registros, f.id, hoje));
+    var sit = !mapa.entrada ? 'sem registro' : mapa.saida ? 'saiu ' + mapa.saida.hora :
+      (mapa.almoco_inicio && !mapa.almoco_volta) ? 'em almoço' : 'trabalhando desde ' + mapa.entrada.hora;
+    linhas.push('• ' + f.nome + ': ' + sit);
+  });
+  var pend = g.solicitacoes.filter(function (s) { return s.status === 'pendente'; }).length;
+  if (pend) linhas.push('', 'Solicitações pendentes: ' + pend);
+  return linhas.join('\n');
+}
+$('btnResumoWhats').addEventListener('click', function () {
+  var numero = (sessaoGestor.config && sessaoGestor.config.whatsapp) || '5512991421077';
+  window.open('https://wa.me/' + numero + '?text=' + encodeURIComponent(textoResumo()), '_blank');
+});
+$('btnCopiarResumo').addEventListener('click', function () {
+  var texto = textoResumo();
+  if (navigator.clipboard) navigator.clipboard.writeText(texto).then(function () { $('msgResumo').textContent = 'Resumo copiado.'; });
+  else $('msgResumo').textContent = texto;
+});
+
+/* ================= início ================= */
+function tickRelogio() {
+  var d = new Date();
+  $('relogio').textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + ':' + String(d.getSeconds()).padStart(2, '0');
+  $('dataHoje').textContent = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
+tickRelogio();
+setInterval(tickRelogio, 1000);
+
+if (DEMO) {
+  $('seloDemo').classList.remove('oculto');
+  $('empresaNome').textContent = 'Comercial Horizonte';
+  $('dicaDemo').textContent = 'Demonstração: use o código 1001 para testar como funcionário.';
+  $('dicaDemo').classList.remove('oculto');
+  $('dicaDemoGestor').textContent = 'Demonstração: senha do gestor é "gestor".';
+  $('dicaDemoGestor').classList.remove('oculto');
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(function () { });
+}
